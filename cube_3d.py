@@ -196,14 +196,19 @@ class Cube3D(BaseEffect):
         t[2, 3] = -4.5  # push back a bit further so it fills 4K nicely
 
         model_t = t @ s @ model
-        mvp = proj @ model_t
+        # _perspective() is laid out transposed, so proj.T is the conventional
+        # matrix; GL reads uniform bytes column-major, so the row-major
+        # products go up transposed.  Multiplying the transposed projection by
+        # row-major model matrices and uploading raw applied the transforms in
+        # the wrong order: half the corners fell behind the camera and no cube
+        # was visible (audit 2026-11-26 P2-10).
+        mvp = proj.T @ model_t
 
         self.ctx.enable(moderngl.DEPTH_TEST)
         self.ctx.clear(0.0, 0.0, 0.0, 1.0, depth=1.0)
 
-        # Use direct row-major byte layout expected by moderngl uniform writer.
-        self._prog["uMVP"].write(mvp.tobytes())
-        self._prog["uModel"].write(model_t.tobytes())
+        self._prog["uMVP"].write(mvp.T.tobytes())
+        self._prog["uModel"].write(model_t.T.tobytes())
         self._prog["uLightDir"].value = (0.6, 0.8, 0.5)
         self._prog["uSpecPow"].value  = 32.0
         self._prog["uBass"].value     = self._bass

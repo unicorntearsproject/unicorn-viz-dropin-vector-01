@@ -31,11 +31,21 @@ from config / MIDI / the control room.
 """
 from __future__ import annotations
 
-__version__ = '0.10.1'
+__version__ = '0.10.2'
+
+import math
 
 import moderngl
 
 from unicornviz.effects.base import BaseEffect, AudioData
+
+# Flight wrap.  The shader reads flight through fract() and through
+# floor(depth) * 0.09 (1000 * 0.09 is whole), so a wrap at 1000 is seamless.
+# It is uploaded as 1000 + phase: the beat pulse ring sits where depth is
+# 0..2.2, which with the old unbounded t-based flight (always in the
+# thousands) was a sub-pixel speck at the vanishing point.  Keeping flight
+# above 1000 keeps that look exactly; reviving the ring is a separate call.
+_FLIGHT_WRAP = 1000.0
 
 _VERT = """
 #version 330
@@ -68,6 +78,8 @@ uniform float iStrobeGain;
 uniform float iPalette;   // 0 outrun, 1 laser-red, 2 matrix, 3 spectrum
 uniform float iSides;     // polygon side count (5..10)
 uniform float iSpin;      // spin direction (+1 / -1)
+uniform float iFlight;    // CPU-integrated flight distance, in [1000, 2000)
+uniform float iHuePhase;  // CPU-integrated ring-hue drift, in [0, 1)
 in  vec2 v_pos;
 out vec4 fragColor;
 
@@ -114,7 +126,6 @@ void main() {
     float aspect = iResolution.x / max(iResolution.y, 1.0);
 
     float t = iTime * (0.9 + iSpeed * 0.6);
-    float energy = clamp((iBass + iMid + iTreble) / 3.0, 0.0, 1.0);
 
     // Roll spin + FOV punch on beat, continuous slow drift otherwise.
     float roll = t * 0.08 * iSpin + iKick * iSpinGain * 1.1 * iSpin;
@@ -129,7 +140,9 @@ void main() {
 
     // Forward-flight depth: rings race toward the viewer, speed floor from bass.
     // Warp bursts dial flight speed up to 12x for a "shot into the tunnel" rush.
-    float flight = t * (0.55 + iBass * 0.9 + energy * 0.6) * mix(1.0, 12.0, iWarp);
+    // The rate is integrated on the CPU: t * (audio rate) re-randomized the
+    // rings every frame under music (audits 2026-09-30 E3, 2026-11-26 P2-14).
+    float flight = iFlight;
     float depth = 0.24 / pd - flight;
 
     vec3 col = vec3(0.0);
@@ -139,7 +152,7 @@ void main() {
     float ringPos = fract(depth);
     float ring = smoothstep(0.06 + iWarp * 0.34, 0.0, min(ringPos, 1.0 - ringPos));
     float ringDepth = floor(depth);
-    float ringHue = fract(ringDepth * 0.09 + t * (0.05 + iMid * 0.22));
+    float ringHue = fract(ringDepth * 0.09 + iHuePhase);
     float fog = clamp(1.0 - pd * 1.15, 0.0, 1.0);
     col += palette(ringHue) * ring * fog * (0.75 + iIntensity * 0.55) * (0.55 + iBass * 0.9);
 
@@ -239,6 +252,9 @@ class LaserTunnel(BaseEffect):
         self._treble = 0.0
         self._pulse = 0.0
         self._kick = 0.0
+        # CPU-integrated phases (see update()); random start like self.time.
+        self._flight = float(self.rng.uniform(0.0, _FLIGHT_WRAP))
+        self._hue_phase = float(self.rng.uniform(0.0, 1.0))
 
         # Hyperspace warp bursts: random interval, random duration, eased
         # attack/hold/release envelope so it never pops in or out.
@@ -305,6 +321,18 @@ class LaserTunnel(BaseEffect):
         # Smooth toward the target envelope so warp never pops in or out.
         self._warp_env += (target - self._warp_env) * min(1.0, dt * 8.0)
 
+        # Flight and ring-hue phases advance at the rates the shader used to
+        # multiply its clock by, scaled by the clock's own rate, so the steady
+        # look is unchanged; only the per-frame scramble is gone.  A
+        # non-finite audio frame is skipped rather than poisoning the phase.
+        clock = dt * (0.9 + float(self.parameters["speed"]) * 0.6)
+        energy = min(1.0, max(0.0, (self._bass + self._mid + self._treble) / 3.0))
+        flight = (0.55 + self._bass * 0.9 + energy * 0.6) * (1.0 + 11.0 * self._warp_env)
+        hue = 0.05 + self._mid * 0.22
+        if math.isfinite(flight) and math.isfinite(hue):
+            self._flight = (self._flight + clock * flight) % _FLIGHT_WRAP
+            self._hue_phase = (self._hue_phase + clock * hue) % 1.0
+
     def render(self) -> None:
         p = self._prog
         p["iTime"].value = self.time
@@ -325,6 +353,8 @@ class LaserTunnel(BaseEffect):
         p["iPalette"].value = self._palette
         p["iSides"].value = self._sides
         p["iSpin"].value = self._spin
+        p["iFlight"].value = _FLIGHT_WRAP + self._flight
+        p["iHuePhase"].value = self._hue_phase
         self._vao.render(moderngl.TRIANGLE_STRIP)
 
     def destroy(self) -> None:

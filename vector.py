@@ -123,8 +123,14 @@ in float v_edge;
 out vec4 fragColor;
 
 float hash(vec2 p) {
-    p = fract(p * vec2(127.1, 311.7));
-    p += dot(p, p + 19.19);
+    // The bounded hash21 the travel packs use.  The old (127.1, 311.7)
+    // form collapsed in float32 past inputs of a few hundred, and even
+    // bounded it has stretches where no cell clears the 0.997 gate: the
+    // glints were dead about 95 % of the time (audits 2026-09-30 E2,
+    // 2026-11-26 P3-15).
+    p = mod(p, 512.0);
+    p = fract(p * vec2(123.34, 456.21));
+    p += dot(p, p + 45.32);
     return fract(p.x * p.y);
 }
 
@@ -208,6 +214,8 @@ class Vector(BaseEffect):
         self._rz = float(self.rng.uniform(0.0, math.tau))
         self._rx2 = float(self.rng.uniform(0.0, math.tau))
         self._ry2 = float(self.rng.uniform(0.0, math.tau))
+        # Racer bead phase in [0, 1), integrated in update() (see there).
+        self._racer = float(self.rng.uniform(0.0, 1.0))
 
         # Build one VAO per shape; they share the same program
         self._vaos: list[moderngl.VertexArray] = []
@@ -255,6 +263,12 @@ class Vector(BaseEffect):
         self._rz  += dt * spd * 0.4 * (1.0 + self._mid * 0.5)
         self._rx2 += dt * spd * 0.5
         self._ry2 += dt * spd * 0.85
+        # Integrated, not self.time * rate: with the rate following the bass,
+        # a 0.01 change moved the beads by time * 0.004 laps every frame, so
+        # they flickered instead of running (audit 2026-09-30 E3).  The shader
+        # reads it through fract(), so wrapping at 1 is seamless.
+        rate = 0.26 + float(self.parameters["speed"]) * 0.24 + self._bass * 0.40
+        self._racer = (self._racer + dt * rate) % 1.0
 
     def render(self) -> None:
         aspect = self.width / max(self.height, 1)
@@ -282,7 +296,12 @@ class Vector(BaseEffect):
 
             rot = _rot_x(rx) @ _rot_y(ry) @ _rot_z(rz)
             trans = _translate_z(z_pos)
-            mvp = self._proj @ trans @ rot
+            # _perspective() is laid out transposed, so _proj.T is the
+            # conventional matrix; GL reads uniform bytes column-major, so the
+            # row-major product goes up transposed.  The old order put a third
+            # of the wire vertices behind the camera and drew the polyhedra as
+            # long lines across the frame (audit 2026-11-26 P2-10).
+            mvp = (self._proj.T @ trans @ rot).T
 
             bright = 1.0 + self._beat * 0.7 + (0.45 if idx == self._shape_idx else 0.0)
             bright *= 1.0 + self._bass * 0.4
@@ -293,10 +312,7 @@ class Vector(BaseEffect):
             self._prog["uBrightness"].value = bright
             self._prog["uTime"].value = self.time
             self._prog["uSparkle"].value = 0.05 + self._treble * 0.16 + self._beat * 0.12
-            self._prog["uRacerPos"].value = (
-                self.time * (0.26 + float(self.parameters["speed"]) * 0.24 + self._bass * 0.40)
-                + idx * 0.19
-            ) % 1.0
+            self._prog["uRacerPos"].value = (self._racer + idx * 0.19) % 1.0
             self._prog["uRacerGlow"].value = 0.20 + self._mid * 0.40 + self._beat * 0.35
             self._vaos[idx].render(moderngl.LINES, vertices=self._n_lines[idx])
 

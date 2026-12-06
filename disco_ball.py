@@ -38,12 +38,20 @@ Config keys (under ``[effects.DiscoBall]``):
 """
 from __future__ import annotations
 
+import math
+
 import moderngl
 import numpy as np
 
 from unicornviz.effects.base import AudioData, BaseEffect
 
 _NSTYLE = 4
+# Wrap for the spin and camera phases and the shake clock.  Every rate the
+# shader applies to them (spin x1, x0.31, x1.7; camera x0.35, x0.23, x0.29,
+# x0.4; shake x21, x17) turns a whole number of cycles in 200*pi, so the wrap
+# is seamless.  The 1000 / 600 wraps it replaces jumped the ball and camera
+# 3.5x a frame step (audits 2026-09-30 E4, 2026-11-26 P3-25).
+_PHASE_WRAP = 200.0 * math.pi
 
 _VERT = """
 #version 330
@@ -253,7 +261,7 @@ void main() {
     uv /= max(iZoom, 0.01);
 
     float t = iTime * iSpeed;
-    float tb = mod(iTime, 600.0);
+    float tb = mod(iTime, 628.3185307);   // 200*pi: see _PHASE_WRAP
 
     float kick = iBeat * 0.05;
     vec3 ro = vec3(sin(iCam * 0.35) * 1.5 + kick * sin(tb * 21.0),
@@ -404,8 +412,8 @@ class DiscoBall(BaseEffect):
         # CPU-integrated so audio modulates the *rate*: multiplying an
         # ever-growing iTime by a per-frame audio value teleports the phase.
         self._spin = (self._spin + dt * speed * max(0.05, self.parameters['rotation_speed'])
-                      * (0.5 + self._bass * 0.9)) % 1000.0
-        self._cam = (self._cam + dt * speed * 0.45) % 1000.0
+                      * (0.5 + self._bass * 0.9)) % _PHASE_WRAP
+        self._cam = (self._cam + dt * speed * 0.45) % _PHASE_WRAP
 
         self._style_timer -= dt
         if self._style_timer <= 0.0:

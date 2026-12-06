@@ -1,12 +1,13 @@
 # vector-01 — Unicorn Viz effect pack
 
-**Version 0.10.1**
+**Version 0.10.2**
 
 
 Geometric / 3D / line-art visuals: 3D Cube, Vector, Disco Ball, Laser Tunnel.
 
 ## Changelog
 
+- **0.10.2** — 3D Cube and Vector multiply their matrices in the right order: a solid cube (it was slabs and slivers, half its corners behind the camera) and three nested polyhedra (they were long lines across the frame).  Vector's racer beads and Laser Tunnel's rings move at an audio-driven rate instead of scrambling under music; Vector's sparkle hash is bounded so the glints fire again; Disco Ball's spin and camera no longer jump at their wraps (audits 2026-11-26 P2-10/P2-14/P3-15/P3-25, 2026-09-30 E2/E3/E4).
 - **0.10.1** — Speed changes no longer jump the picture: Laser Tunnel declares
   its `iTime * (0.9 + 0.6 * iSpeed)` phase; 3D Cube and Vector (CPU-integrated)
   declare 1 / 0 so core's `apply_speed` leaves their clock alone (audit
