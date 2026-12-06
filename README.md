@@ -1,4 +1,4 @@
-# vector-01 — Unicorn Viz effect pack
+# effects-vector — Unicorn Viz effect pack
 
 **Version 0.10.2**
 
