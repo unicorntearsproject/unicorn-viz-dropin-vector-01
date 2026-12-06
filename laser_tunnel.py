@@ -31,7 +31,7 @@ from config / MIDI / the control room.
 """
 from __future__ import annotations
 
-__version__ = '0.10.0'
+__version__ = '0.10.1'
 
 import moderngl
 
@@ -196,6 +196,9 @@ class LaserTunnel(BaseEffect):
     NAME = "Laser Tunnel"
     AUTHOR = "unicorn-viz"
     TAGS = ['vector', 'immersive', 'retro', 'tech', 'neon', 'laser', 'intense', 'hard']
+    # Shader phase: iTime * (0.9 + 0.6 * iSpeed).
+    SPEED_TIME_BIAS = 0.9
+    SPEED_TIME_SCALE = 0.6
     PING_PONG_FRIENDS = [
         # Vector / retro neighbours
         'Vector',

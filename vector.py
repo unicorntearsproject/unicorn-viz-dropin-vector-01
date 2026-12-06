@@ -190,6 +190,9 @@ class Vector(BaseEffect):
     NAME = "Vector"
     AUTHOR = "unicorn-viz"
     TAGS = ['vector', 'classic', 'demoscene', '3d', 'chill', 'groovy', 'intense']
+    # Motion is CPU-integrated: a speed change leaves self.time alone.
+    SPEED_TIME_BIAS = 1.0
+    SPEED_TIME_SCALE = 0.0
     PING_PONG_FRIENDS = ['3D Cube', 'Disco Ball']
 
     def _init(self) -> None:

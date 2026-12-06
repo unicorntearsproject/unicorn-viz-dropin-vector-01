@@ -147,6 +147,9 @@ class Cube3D(BaseEffect):
     NAME = "3D Cube"
     AUTHOR = "unicorn-viz"
     TAGS = ['vector', 'classic', '3d', 'chill', 'groovy', 'intense']
+    # Motion is CPU-integrated: a speed change leaves self.time alone.
+    SPEED_TIME_BIAS = 1.0
+    SPEED_TIME_SCALE = 0.0
     PING_PONG_FRIENDS = ['Vector', 'Disco Ball']
 
     def _init(self) -> None:
